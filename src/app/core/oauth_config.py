@@ -40,6 +40,7 @@ class OAuthSettings(BaseSettings):
     class Config:
         env_file = ".env"
         case_sensitive = False
+        extra = "ignore"  # .env 파일의 다른 환경변수 무시
 
 
 # Singleton 인스턴스

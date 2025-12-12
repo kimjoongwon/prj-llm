@@ -4,11 +4,16 @@ UI 라우트
 Jinja2 템플릿 렌더링 엔드포인트
 """
 
+import os
+from dotenv import load_dotenv
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from ..core.encryption import decrypt_token
-from typing import Optional
+from typing import Optional, Tuple
+
+# .env 파일 로드
+load_dotenv()
 
 router = APIRouter(tags=["ui"])
 
@@ -37,6 +42,28 @@ def get_token_from_cookie(request: Request, cookie_name: str) -> Optional[str]:
         return None
 
 
+def check_openai_api_key() -> Tuple[bool, str]:
+    """
+    OpenAI API 키 상태 확인
+
+    Returns:
+        (is_valid, status_message) 튜플
+    """
+    api_key = os.getenv("OPENAI_API_KEY", "")
+    
+    if not api_key:
+        return False, "미설정"
+    
+    if api_key.startswith("your-") or api_key == "your-openai-api-key-here":
+        return False, "기본값 (변경 필요)"
+    
+    # 키 형식 기본 검증 (sk-로 시작하는지)
+    if not api_key.startswith("sk-"):
+        return False, "잘못된 형식"
+    
+    return True, "설정됨"
+
+
 @router.get("/", response_class=HTMLResponse)
 @router.get("/dashboard", response_class=HTMLResponse)
 async def dashboard(request: Request):
@@ -45,6 +72,9 @@ async def dashboard(request: Request):
     github_connected = get_token_from_cookie(request, "github_token") is not None
     notion_connected = get_token_from_cookie(request, "notion_token") is not None
     slack_connected = get_token_from_cookie(request, "slack_bot_token") is not None
+    
+    # OpenAI API 키 상태 확인
+    openai_valid, openai_status = check_openai_api_key()
 
     return templates.TemplateResponse(
         "dashboard.html",
@@ -53,6 +83,8 @@ async def dashboard(request: Request):
             "github_connected": github_connected,
             "notion_connected": notion_connected,
             "slack_connected": slack_connected,
+            "openai_valid": openai_valid,
+            "openai_status": openai_status,
         }
     )
 

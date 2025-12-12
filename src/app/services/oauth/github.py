@@ -4,31 +4,10 @@ GitHub OAuth 인증 서비스
 GitHub OAuth 2.0 flow 구현
 """
 
-from authlib.integrations.starlette_client import OAuth
-from starlette.config import Config
-from typing import Optional, Dict, Any
+import httpx
+from urllib.parse import urlencode
+from typing import Dict, Any
 from ...core.oauth_config import oauth_settings
-
-# Authlib OAuth 클라이언트 설정
-config = Config(environ={
-    "GITHUB_CLIENT_ID": oauth_settings.github_client_id,
-    "GITHUB_CLIENT_SECRET": oauth_settings.github_client_secret,
-})
-
-oauth = OAuth(config)
-
-# GitHub OAuth 클라이언트 등록
-oauth.register(
-    name='github',
-    client_id=oauth_settings.github_client_id,
-    client_secret=oauth_settings.github_client_secret,
-    access_token_url='https://github.com/login/oauth/access_token',
-    access_token_params=None,
-    authorize_url='https://github.com/login/oauth/authorize',
-    authorize_params=None,
-    api_base_url='https://api.github.com/',
-    client_kwargs={'scope': 'repo user'},
-)
 
 
 class GitHubOAuthService:
@@ -39,8 +18,12 @@ class GitHubOAuthService:
     """
 
     def __init__(self):
-        self.client = oauth.github
+        self.client_id = oauth_settings.github_client_id
+        self.client_secret = oauth_settings.github_client_secret
         self.redirect_uri = oauth_settings.github_redirect_uri
+        self.authorize_url = "https://github.com/login/oauth/authorize"
+        self.token_url = "https://github.com/login/oauth/access_token"
+        self.api_base_url = "https://api.github.com"
 
     def get_authorization_url(self) -> str:
         """
@@ -49,10 +32,12 @@ class GitHubOAuthService:
         Returns:
             GitHub OAuth 인증 페이지 URL
         """
-        return self.client.authorize_redirect_url(
-            redirect_uri=self.redirect_uri,
-            scope='repo user'
-        )
+        params = {
+            "client_id": self.client_id,
+            "redirect_uri": self.redirect_uri,
+            "scope": "repo user",
+        }
+        return f"{self.authorize_url}?{urlencode(params)}"
 
     async def get_access_token(self, code: str) -> Dict[str, Any]:
         """
@@ -71,8 +56,19 @@ class GitHubOAuthService:
         Raises:
             Exception: 토큰 교환 실패시
         """
-        token = await self.client.authorize_access_token(code=code)
-        return token
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                self.token_url,
+                data={
+                    "client_id": self.client_id,
+                    "client_secret": self.client_secret,
+                    "code": code,
+                    "redirect_uri": self.redirect_uri,
+                },
+                headers={"Accept": "application/json"},
+            )
+            response.raise_for_status()
+            return response.json()
 
     async def get_user_info(self, access_token: str) -> Dict[str, Any]:
         """
@@ -90,11 +86,16 @@ class GitHubOAuthService:
                 'avatar_url': str
             }
         """
-        resp = await self.client.get(
-            'user',
-            token={'access_token': access_token}
-        )
-        return resp.json()
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"{self.api_base_url}/user",
+                headers={
+                    "Authorization": f"Bearer {access_token}",
+                    "Accept": "application/json",
+                },
+            )
+            response.raise_for_status()
+            return response.json()
 
     async def validate_token(self, access_token: str) -> bool:
         """
