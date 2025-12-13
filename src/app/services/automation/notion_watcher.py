@@ -139,8 +139,12 @@ class NotionTaskWatcher:
             새로운 Task 목록
         """
         try:
+            logger.info(f"[get_new_tasks] 시작 - 감지모드: {self.detect_mode}")
+            
             if self.detect_mode == "new_row":
                 # === 새 row 감지 모드 ===
+                logger.info(f"[get_new_tasks] Notion API 호출 중...")
+                
                 # 생성 시간 기준 내림차순으로 조회
                 response = self.notion.databases.query(
                     database_id=self.database_id,
@@ -151,14 +155,27 @@ class NotionTaskWatcher:
                 )
                 
                 all_pages = response.get("results", [])
-                logger.info(f"전체 row 수: {len(all_pages)}")
+                logger.info(f"[get_new_tasks] Notion에서 반환된 row 수: {len(all_pages)}")
+                
+                # 각 row ID 출력 (디버깅용)
+                for i, page in enumerate(all_pages[:3]):  # 최신 3개만
+                    props = page.get("properties", {})
+                    title_prop = props.get("Name", props.get("Title", props.get("이름", {})))
+                    row_title = ""
+                    if title_prop.get("title") and len(title_prop["title"]) > 0:
+                        row_title = title_prop["title"][0]["plain_text"]
+                    logger.info(f"  [{i+1}] ID: {page['id'][:12]}... | 제목: {row_title}")
+                
+                logger.info(f"[get_new_tasks] initial_load_done: {self.initial_load_done}")
+                logger.info(f"[get_new_tasks] processed_tasks 수: {len(self.processed_tasks)}")
                 
                 # 최초 실행 시: 기존 row들을 processed로 등록 (처리하지 않음)
                 if not self.initial_load_done:
                     for page in all_pages:
                         self.processed_tasks.add(page["id"])
                     self.initial_load_done = True
-                    logger.info(f"최초 로드: {len(all_pages)}개 row를 기존 데이터로 등록")
+                    logger.info(f"[get_new_tasks] ✅ 최초 로드 완료: {len(all_pages)}개 row를 기존 데이터로 등록")
+                    logger.info(f"[get_new_tasks] 이제부터 새 row를 감지합니다!")
                     return []  # 최초에는 빈 배열 반환
                 
                 # 새로운 row 찾기
@@ -167,9 +184,15 @@ class NotionTaskWatcher:
                     if page["id"] not in self.processed_tasks:
                         task = self._extract_task_info(page)
                         tasks.append(task)
-                        logger.info(f"새 row 발견: {task['title']} (ID: {page['id'][:8]}...)")
+                        # ⭐ 발견 즉시 processed_tasks에 추가 (중복 감지 방지)
+                        self.processed_tasks.add(page["id"])
+                        logger.info(f"[get_new_tasks] 🆕 새 row 발견: {task['title']} (ID: {page['id'][:8]}...)")
                 
-                logger.info(f"새로 추가된 row: {len(tasks)}개")
+                if len(tasks) == 0:
+                    logger.info(f"[get_new_tasks] 새로운 row 없음")
+                else:
+                    logger.info(f"[get_new_tasks] ✅ {len(tasks)}개의 새 row 발견!")
+                    
                 return tasks
                 
             else:
@@ -233,13 +256,24 @@ class NotionTaskWatcher:
             assignee = person.get("name", "")
             assignee_email = person.get("person", {}).get("email", "")
         
-        # Repository 추출 (있으면)
+        # Repository 추출 (있으면) - 유효성 검증 추가
         repo_prop = properties.get("Repository", properties.get("레포지토리", {}))
-        repository = self.default_repository
+        repository = None  # 기본값은 None으로 설정
+        
+        # rich_text 필드에서 추출
         if repo_prop.get("rich_text") and len(repo_prop["rich_text"]) > 0:
-            repository = repo_prop["rich_text"][0]["plain_text"]
+            repo_value = repo_prop["rich_text"][0]["plain_text"].strip()
+            # owner/repo 형식 검증 (예: "wallykim/my-project")
+            if repo_value and "/" in repo_value and not repo_value.startswith("http"):
+                repository = repo_value
+        # url 필드에서 추출 (github.com URL에서 owner/repo 추출)
         elif repo_prop.get("url"):
-            repository = repo_prop["url"]
+            url = repo_prop["url"]
+            # https://github.com/owner/repo 형식에서 추출
+            if "github.com/" in url:
+                parts = url.split("github.com/")[-1].split("/")
+                if len(parts) >= 2:
+                    repository = f"{parts[0]}/{parts[1].split('?')[0].split('#')[0]}"
         
         # Slack ID 추출 (있으면)
         slack_prop = properties.get("Slack", properties.get("슬랙", {}))
@@ -253,7 +287,7 @@ class NotionTaskWatcher:
             "assignee": assignee,
             "assignee_email": assignee_email,
             "slack_id": slack_id or f"@{assignee}" if assignee else "",
-            "repository": repository,
+            "repository": repository,  # None이면 execute_workflow_for_task에서 default_repository 사용
             "url": page["url"],
             "created_time": page.get("created_time"),
         }
@@ -299,6 +333,30 @@ class NotionTaskWatcher:
         """
         logger.info(f"워크플로우 실행 시작: {task['title']}")
         
+        # Repository 값 결정 (Task에 없으면 기본값 사용)
+        repository = task.get("repository") or self.default_repository
+        
+        # Repository 값 검증
+        if not repository or repository.strip() == "":
+            error_msg = "Repository가 설정되지 않았습니다. 워크플로우 설정에서 '기본 Repository'를 입력하거나, Notion Task에 'Repository' 필드를 추가하세요."
+            logger.error(f"[워크플로우 오류] {error_msg}")
+            return {
+                "success": False,
+                "message": "GitHub Branch 생성에 실패했습니다.",
+                "error": error_msg,
+                "steps": [{
+                    "step": "github",
+                    "name": "GitHub Branch 생성",
+                    "status": "error",
+                    "message": error_msg,
+                    "detail": "Repository 미설정"
+                }]
+            }
+        
+        logger.info(f"  - Task: {task['title']}")
+        logger.info(f"  - Repository: {repository}")
+        logger.info(f"  - Assignee: {task.get('assignee', 'N/A')}")
+        
         try:
             # 워크플로우 Agent 생성
             agent = create_workflow_agent(
@@ -314,7 +372,7 @@ class NotionTaskWatcher:
             # 워크플로우 실행
             result = agent.execute_workflow_steps(
                 task_name=task["title"],
-                repository=task.get("repository", self.default_repository),
+                repository=repository,
                 assignee=assignee,
                 from_branch="main"
             )
@@ -348,7 +406,12 @@ class NotionTaskWatcher:
         self.check_count += 1
         self.last_check_time = datetime.now()
         
+        logger.info(f"")
+        logger.info(f"{'='*50}")
         logger.info(f"[{self.check_count}] Notion Task 확인 중... ({self.last_check_time.strftime('%H:%M:%S')})")
+        logger.info(f"감지 모드: {self.detect_mode}")
+        logger.info(f"처리된 Task ID 수: {len(self.processed_tasks)}")
+        logger.info(f"initial_load_done: {self.initial_load_done}")
         
         # 새 Task 조회
         new_tasks = self.get_new_tasks()

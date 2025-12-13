@@ -64,14 +64,30 @@ class SlackMessageTool(BaseTool):
         try:
             # Slack 클라이언트 초기화
             client = WebClient(token=self.bot_token)
+            
+            target_channel = channel
 
             # 사용자 ID 변환 (@username → user_id)
             if channel.startswith('@'):
-                channel = self._get_user_id(client, channel[1:])
+                target_channel = self._get_user_id(client, channel[1:])
+            
+            # 사용자 ID인 경우 (U로 시작하거나 @로 시작했던 경우) DM 채널 열기
+            if target_channel.startswith('U') or channel.startswith('@'):
+                # DM 채널 열기 (필수!)
+                try:
+                    dm_response = client.conversations_open(users=[target_channel])
+                    target_channel = dm_response["channel"]["id"]
+                except SlackApiError as e:
+                    return {
+                        "success": False,
+                        "message": f"DM 채널 열기 실패: {e.response.get('error', str(e))}",
+                        "error": e.response.get('error', str(e)),
+                        "error_detail": f"사용자 ID: {target_channel}. Bot이 해당 사용자와 DM을 열 수 있는 권한이 있는지 확인하세요."
+                    }
 
             # 메시지 전송
             response = client.chat_postMessage(
-                channel=channel,
+                channel=target_channel,
                 text=message,
                 thread_ts=thread_ts
             )
@@ -85,10 +101,12 @@ class SlackMessageTool(BaseTool):
 
         except SlackApiError as e:
             error_msg = e.response.get("error", str(e))
+            error_detail = self._get_error_detail(error_msg)
             return {
                 "success": False,
                 "message": f"Slack API 오류: {error_msg}",
                 "error": error_msg,
+                "error_detail": error_detail
             }
 
         except Exception as e:
@@ -97,6 +115,25 @@ class SlackMessageTool(BaseTool):
                 "message": f"메시지 전송 실패: {str(e)}",
                 "error": str(e),
             }
+    
+    def _get_error_detail(self, error_code: str) -> str:
+        """
+        Slack 에러 코드에 대한 상세 설명 반환
+        """
+        error_details = {
+            "channel_not_found": "채널을 찾을 수 없습니다. 채널 ID 또는 사용자 ID가 올바른지 확인하세요.",
+            "not_in_channel": "Bot이 해당 채널에 초대되지 않았습니다. Bot을 채널에 초대하세요.",
+            "is_archived": "해당 채널이 아카이브되었습니다.",
+            "msg_too_long": "메시지가 너무 깁니다.",
+            "no_text": "메시지 내용이 없습니다.",
+            "rate_limited": "API 호출 횟수 제한에 걸렸습니다. 잠시 후 다시 시도하세요.",
+            "invalid_auth": "Slack 토큰이 유효하지 않습니다. 설정에서 Slack을 다시 연결하세요.",
+            "token_revoked": "Slack 토큰이 취소되었습니다. 설정에서 Slack을 다시 연결하세요.",
+            "missing_scope": "Bot에 필요한 권한이 없습니다. Slack App 설정에서 chat:write 권한을 추가하세요.",
+            "user_not_found": "사용자를 찾을 수 없습니다. Slack 사용자 ID 또는 @username을 확인하세요.",
+            "cannot_dm_bot": "Bot에게는 DM을 보낼 수 없습니다.",
+        }
+        return error_details.get(error_code, f"알 수 없는 오류입니다. 오류 코드: {error_code}")
 
     def _get_user_id(self, client: WebClient, username: str) -> str:
         """

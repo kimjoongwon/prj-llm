@@ -294,6 +294,11 @@ async def start_watcher(
                 </div>
             </div>
             """)
+        
+        # ⭐ 핵심: 감시 시작 시 바로 초기 로드 수행!
+        # 기존 row들을 미리 등록해서 이후 추가되는 row만 감지
+        initial_result = watcher.check_and_process()
+        initial_row_count = len(watcher.processed_tasks)
 
         # 필드 목록 HTML 생성
         fields_html = ""
@@ -348,8 +353,13 @@ async def start_watcher(
                         </div>
                     </div>
                     
+                    <div class="mt-3 p-3 bg-blue-50 rounded border border-blue-200">
+                        <p class="text-sm font-medium text-blue-800">📝 초기 로드 완료</p>
+                        <p class="text-sm text-blue-700">기존 row <strong>{initial_row_count}개</strong>를 등록했습니다.</p>
+                        <p class="text-sm text-blue-700">✨ <strong>이제부터 새로 추가되는 row만 감지</strong>합니다!</p>
+                    </div>
+                    
                     <p class="text-sm mt-3">⏰ 폴링 간격: <strong>{poll_interval}초</strong></p>
-                    <p class="text-xs text-gray-500 mt-1">⚠️ 최초 실행 시 기존 row는 무시되고, 이후 추가되는 row만 감지합니다.</p>
                 </div>
             </div>
         </div>
@@ -419,19 +429,89 @@ async def trigger_watcher_check():
             </div>
             """)
         else:
-            # 처리 결과 HTML
+            # 처리 결과 HTML - 상세 에러 포함
             results_html = ""
             for p in processed:
-                icon = "✅" if p.get('success') else "❌"
-                results_html += f"<li>{icon} {p.get('task_title', 'Unknown')}</li>"
+                task_title = p.get('task_title', 'Unknown')
+                success = p.get('success', False)
+                message = p.get('message', '')
+                steps = p.get('steps', [])
+                
+                if success:
+                    results_html += f"""
+                    <div class="bg-green-50 border border-green-200 rounded-lg p-3 mb-2">
+                        <div class="flex items-center">
+                            <span class="text-lg mr-2">✅</span>
+                            <span class="font-medium">{task_title}</span>
+                        </div>
+                        <p class="text-sm text-green-700 mt-1">{message}</p>
+                    </div>
+                    """
+                else:
+                    # 실패한 단계 상세 표시
+                    steps_html = ""
+                    for step in steps:
+                        step_name = step.get('name', '')
+                        step_status = step.get('status', '')
+                        step_msg = step.get('message', '')
+                        step_detail = step.get('detail', '')
+                        
+                        if step_status == 'success':
+                            steps_html += f"""
+                            <div class="flex items-start py-1">
+                                <span class="text-green-500 mr-2">✅</span>
+                                <span class="text-sm text-gray-700">{step_name}: {step_msg}</span>
+                            </div>
+                            """
+                        elif step_status == 'error':
+                            steps_html += f"""
+                            <div class="flex items-start py-1">
+                                <span class="text-red-500 mr-2">❌</span>
+                                <div>
+                                    <span class="text-sm font-medium text-red-700">{step_name}</span>
+                                    <p class="text-sm text-red-600">{step_msg}</p>
+                                    {f'<p class="text-xs text-red-500 mt-1">💡 {step_detail}</p>' if step_detail else ''}
+                                </div>
+                            </div>
+                            """
+                    
+                    results_html += f"""
+                    <div class="bg-red-50 border border-red-200 rounded-lg p-3 mb-2">
+                        <div class="flex items-center">
+                            <span class="text-lg mr-2">❌</span>
+                            <span class="font-medium text-red-800">{task_title}</span>
+                        </div>
+                        <p class="text-sm text-red-700 mt-1">{message}</p>
+                        <div class="mt-2 pl-2 border-l-2 border-red-200">
+                            {steps_html}
+                        </div>
+                    </div>
+                    """
+            
+            # 전체 성공/실패 수 계산
+            success_count = sum(1 for p in processed if p.get('success'))
+            fail_count = len(processed) - success_count
+            
+            if fail_count > 0:
+                bg_class = "bg-yellow-50 border-yellow-200"
+                text_class = "text-yellow-800"
+                icon = "⚠️"
+                summary = f"{new_tasks}개 중 {success_count}개 성공, {fail_count}개 실패"
+            else:
+                bg_class = "bg-green-50 border-green-200"
+                text_class = "text-green-800"
+                icon = "🚀"
+                summary = f"{new_tasks}개의 새 Task를 성공적으로 처리했습니다!"
 
             return HTMLResponse(content=f"""
-            <div class="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 fade-in">
+            <div class="{bg_class} border rounded-lg p-4 fade-in">
                 <div class="flex items-start">
-                    <span class="text-xl mr-2">🚀</span>
-                    <div>
-                        <p class="font-medium">{new_tasks}개의 새 Task를 처리했습니다!</p>
-                        <ul class="text-sm mt-2 space-y-1">{results_html}</ul>
+                    <span class="text-xl mr-2">{icon}</span>
+                    <div class="flex-1">
+                        <p class="font-medium {text_class}">{summary}</p>
+                        <div class="mt-3 space-y-2">
+                            {results_html}
+                        </div>
                     </div>
                 </div>
             </div>

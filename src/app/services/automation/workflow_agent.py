@@ -211,7 +211,8 @@ class WorkflowAgent:
                 else:
                     slack_step['status'] = 'error'
                     slack_step['message'] = slack_result.get('message', '메시지 전송 실패')
-                    slack_step['detail'] = slack_result.get('error', '')
+                    # 상세 에러 정보 우선 사용
+                    slack_step['detail'] = slack_result.get('error_detail', slack_result.get('error', ''))
                     overall_success = False
             else:
                 slack_step['status'] = 'error'
@@ -336,7 +337,11 @@ class WorkflowAgent:
         Returns:
             branch 이름 (feature/task-name 형식)
         """
-        # 특수문자 제거 및 소문자 변환
+        import re
+        import hashlib
+        from datetime import datetime
+        
+        # 특수문자 제거 및 소문자 변환 (영숫자, 한글, 공백, 하이픈 허용)
         clean_name = "".join(
             c if c.isalnum() or c in [' ', '-'] else ''
             for c in task_name
@@ -344,10 +349,22 @@ class WorkflowAgent:
 
         # 공백을 하이픈으로 변환
         branch_suffix = clean_name.strip().replace(' ', '-').lower()
+        
+        # 연속 하이픈 제거
+        branch_suffix = re.sub(r'-+', '-', branch_suffix)
+        
+        # 앞뒤 하이픈 제거
+        branch_suffix = branch_suffix.strip('-')
+
+        # 빈 문자열이면 타임스탬프 기반 이름 생성
+        if not branch_suffix:
+            timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            short_hash = hashlib.md5(task_name.encode()).hexdigest()[:6]
+            branch_suffix = f"task-{timestamp}-{short_hash}"
 
         # 길이 제한 (최대 50자)
         if len(branch_suffix) > 50:
-            branch_suffix = branch_suffix[:50]
+            branch_suffix = branch_suffix[:50].rstrip('-')
 
         return f"feature/{branch_suffix}"
 
