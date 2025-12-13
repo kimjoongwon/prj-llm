@@ -12,84 +12,203 @@
         </p>
     </div>
 
+    <!-- Notion Watcher 설정 -->
+    <div class="bg-white shadow rounded-lg p-6 mb-8">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-medium text-gray-900">🔍 Notion Task 자동 감시</h3>
+            <div id="watcher-status-badge" hx-get="/api/watcher/status" hx-trigger="load, every 30s" hx-swap="innerHTML">
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">
+                    확인 중...
+                </span>
+            </div>
+        </div>
+        
+        <p class="text-sm text-gray-600 mb-4">
+            Notion Database에서 "신규" 상태의 Task를 자동으로 감지하여 워크플로우를 실행합니다.
+        </p>
+        
+        <form id="watcher-form"
+              hx-post="/api/watcher/start"
+              hx-target="#watcher-result"
+              hx-swap="innerHTML"
+              class="space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label for="database_id" class="block text-sm font-medium text-gray-700">
+                        Notion Database ID <span class="text-red-500">*</span>
+                    </label>
+                    <input type="text"
+                           name="database_id"
+                           id="database_id"
+                           required
+                           value="1e96c157e2cf807b830be2665c551ffd"
+                           placeholder="abc123def456..."
+                           class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-3 py-2 border">
+                    <p class="mt-1 text-xs text-gray-500">Notion URL에서 32자 ID 복사</p>
+                </div>
+                <div>
+                    <label for="default_repository" class="block text-sm font-medium text-gray-700">
+                        기본 Repository
+                    </label>
+                    <input type="text"
+                           name="default_repository"
+                           id="default_repository"
+                           placeholder="username/repo-name"
+                           class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-3 py-2 border">
+                </div>
+                <div>
+                    <label for="poll_interval" class="block text-sm font-medium text-gray-700">
+                        감시 간격 (초)
+                    </label>
+                    <input type="number"
+                           name="poll_interval"
+                           id="poll_interval"
+                           value="60"
+                           min="10"
+                           max="3600"
+                           class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-3 py-2 border">
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                <button type="submit"
+                        class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500">
+                    ▶️ 감시 시작
+                </button>
+                <button type="button"
+                        hx-post="/api/watcher/stop"
+                        hx-target="#watcher-result"
+                        hx-swap="innerHTML"
+                        class="inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md shadow-sm text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                    ⏹️ 중지
+                </button>
+                <button type="button"
+                        hx-post="/api/watcher/check"
+                        hx-target="#watcher-result"
+                        hx-swap="innerHTML"
+                        class="inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md shadow-sm text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                    🔄 지금 확인
+                </button>
+            </div>
+        </form>
+        
+        <div id="watcher-result" class="mt-4"></div>
+        
+        <!-- Watcher 상세 상태 -->
+        <div id="watcher-detail" 
+             hx-get="/api/watcher/status" 
+             hx-trigger="load, every 10s"
+             hx-swap="innerHTML"
+             class="mt-4 border-t pt-4">
+        </div>
+    </div>
+
     <!-- Workflow Diagram -->
     <div class="bg-white shadow rounded-lg p-6 mb-8">
         <h3 class="text-lg font-medium text-gray-900 mb-4">워크플로우 흐름</h3>
-        <div class="flex items-center justify-between text-sm">
-            <div class="flex-1 text-center">
-                <div class="w-16 h-16 mx-auto bg-yellow-100 rounded-full flex items-center justify-center mb-2">
+        <div class="flex items-center justify-between text-sm" id="workflow-steps">
+            <!-- Step 1: Notion -->
+            <div class="flex-1 text-center step-indicator" data-step="notion">
+                <div class="w-16 h-16 mx-auto bg-yellow-100 rounded-full flex items-center justify-center mb-2 transition-all duration-300" id="step-notion">
                     <span class="text-2xl">📝</span>
                 </div>
-                <p class="font-medium">1. Notion Task 생성</p>
-                <p class="text-gray-500 text-xs mt-1">데이터베이스에서<br>새 Task 감지</p>
+                <p class="font-medium">1. Task 정보 입력</p>
+                <p class="text-gray-500 text-xs mt-1" id="step-notion-status">대기 중</p>
             </div>
             <div class="px-4">
                 <svg class="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"></path>
                 </svg>
             </div>
-            <div class="flex-1 text-center">
-                <div class="w-16 h-16 mx-auto bg-gray-100 rounded-full flex items-center justify-center mb-2">
+            <!-- Step 2: GitHub -->
+            <div class="flex-1 text-center step-indicator" data-step="github">
+                <div class="w-16 h-16 mx-auto bg-gray-100 rounded-full flex items-center justify-center mb-2 transition-all duration-300" id="step-github">
                     <svg class="w-8 h-8" fill="currentColor" viewBox="0 0 24 24">
                         <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
                     </svg>
                 </div>
                 <p class="font-medium">2. GitHub Branch 생성</p>
-                <p class="text-gray-500 text-xs mt-1">Task ID로<br>새 Branch 생성</p>
+                <p class="text-gray-500 text-xs mt-1" id="step-github-status">대기 중</p>
             </div>
             <div class="px-4">
                 <svg class="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"></path>
                 </svg>
             </div>
-            <div class="flex-1 text-center">
-                <div class="w-16 h-16 mx-auto bg-purple-100 rounded-full flex items-center justify-center mb-2">
+            <!-- Step 3: Slack -->
+            <div class="flex-1 text-center step-indicator" data-step="slack">
+                <div class="w-16 h-16 mx-auto bg-purple-100 rounded-full flex items-center justify-center mb-2 transition-all duration-300" id="step-slack">
                     <span class="text-2xl">💬</span>
                 </div>
                 <p class="font-medium">3. Slack 알림</p>
-                <p class="text-gray-500 text-xs mt-1">담당자에게<br>DM 전송</p>
+                <p class="text-gray-500 text-xs mt-1" id="step-slack-status">대기 중</p>
             </div>
         </div>
     </div>
 
     <!-- Manual Execution Form -->
     <div class="bg-white shadow rounded-lg p-6 mb-8">
-        <h3 class="text-lg font-medium text-gray-900 mb-4">수동 실행</h3>
-        <form hx-post="/api/workflow/execute"
+        <h3 class="text-lg font-medium text-gray-900 mb-4">워크플로우 실행</h3>
+        <form id="workflow-form"
+              hx-post="/api/workflow/execute"
               hx-target="#execution-result"
               hx-swap="innerHTML"
+              hx-indicator="#loading-indicator"
               class="space-y-4">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label for="task_name" class="block text-sm font-medium text-gray-700">Task 이름</label>
+                    <label for="task_name" class="block text-sm font-medium text-gray-700">Task 이름 <span class="text-red-500">*</span></label>
                     <input type="text"
                            name="task_name"
                            id="task_name"
+                           required
                            placeholder="예: 사용자 인증 기능 구현"
                            class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-3 py-2 border">
                 </div>
                 <div>
-                    <label for="assignee" class="block text-sm font-medium text-gray-700">담당자 Slack ID</label>
+                    <label for="repository" class="block text-sm font-medium text-gray-700">GitHub Repository <span class="text-red-500">*</span></label>
                     <input type="text"
-                           name="assignee"
-                           id="assignee"
-                           placeholder="예: @john.doe"
+                           name="repository"
+                           id="repository"
+                           required
+                           placeholder="예: username/repo-name"
                            class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-3 py-2 border">
                 </div>
             </div>
-            <div>
-                <label for="repository" class="block text-sm font-medium text-gray-700">GitHub Repository</label>
-                <input type="text"
-                       name="repository"
-                       id="repository"
-                       placeholder="예: username/repo-name"
-                       class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-3 py-2 border">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label for="assignee" class="block text-sm font-medium text-gray-700">담당자 Slack ID <span class="text-red-500">*</span></label>
+                    <input type="text"
+                           name="assignee"
+                           id="assignee"
+                           required
+                           placeholder="예: @john.doe 또는 U12345678"
+                           class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-3 py-2 border">
+                </div>
+                <div>
+                    <label for="from_branch" class="block text-sm font-medium text-gray-700">Base Branch</label>
+                    <input type="text"
+                           name="from_branch"
+                           id="from_branch"
+                           value="main"
+                           placeholder="기본값: main"
+                           class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-3 py-2 border">
+                </div>
             </div>
-            <div>
+            <div class="flex items-center gap-4">
                 <button type="submit"
-                        class="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                        id="submit-btn"
+                        class="inline-flex items-center px-6 py-3 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-all">
                     🚀 워크플로우 실행
                 </button>
+                
+                <!-- Loading Indicator -->
+                <div id="loading-indicator" class="htmx-indicator flex items-center">
+                    <svg class="animate-spin h-5 w-5 text-indigo-600 mr-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span class="text-sm text-indigo-600 font-medium">실행 중... 각 단계를 처리하고 있습니다.</span>
+                </div>
             </div>
         </form>
 
@@ -102,7 +221,7 @@
         <div class="flex items-center justify-between mb-4">
             <h3 class="text-lg font-medium text-gray-900">실행 기록</h3>
             <button
-                hx-get="/api/workflow/history"
+                hx-get="/api/watcher/status"
                 hx-target="#history-list"
                 hx-swap="innerHTML"
                 class="text-sm text-indigo-600 hover:text-indigo-500">
@@ -110,13 +229,12 @@
             </button>
         </div>
 
-        <div id="history-list">
+        <div id="history-list" hx-get="/api/watcher/status" hx-trigger="load" hx-swap="innerHTML">
             <div class="text-center py-8">
                 <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
                 </svg>
-                <p class="mt-2 text-sm text-gray-500">아직 실행 기록이 없습니다.</p>
-                <p class="text-xs text-gray-400 mt-1">워크플로우를 실행하면 여기에 표시됩니다.</p>
+                <p class="mt-2 text-sm text-gray-500">로딩 중...</p>
             </div>
         </div>
     </div>
@@ -124,15 +242,155 @@
 {% endblock %}
 
 {% block extra_scripts %}
+<style>
+    .htmx-indicator {
+        display: none;
+    }
+    .htmx-request .htmx-indicator {
+        display: flex;
+    }
+    .htmx-request #submit-btn {
+        opacity: 0.5;
+        pointer-events: none;
+    }
+    
+    /* Step indicator animations */
+    .step-running {
+        animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.05); }
+    }
+    
+    .step-success {
+        background-color: #d1fae5 !important;
+        border: 2px solid #10b981;
+    }
+    
+    .step-error {
+        background-color: #fee2e2 !important;
+        border: 2px solid #ef4444;
+    }
+    
+    .fade-in {
+        animation: fadeIn 0.3s ease-in;
+    }
+    @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(-10px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+</style>
+
 <script>
-    // 실행 결과를 자동으로 히스토리에 반영
+    // 실행 시작 시 단계 표시 초기화
+    document.body.addEventListener('htmx:beforeRequest', function(event) {
+        if (event.detail.pathInfo.requestPath === '/api/workflow/execute') {
+            // 모든 단계를 대기 상태로 초기화
+            resetStepIndicators();
+            
+            // GitHub 단계를 진행 중으로 표시
+            setStepRunning('github');
+        }
+    });
+    
+    // 실행 완료 후 결과 처리
     document.body.addEventListener('htmx:afterRequest', function(event) {
         if (event.detail.pathInfo.requestPath === '/api/workflow/execute') {
-            // 실행 후 히스토리 새로고침
+            // 응답을 파싱하여 단계 상태 업데이트
+            const responseHTML = event.detail.xhr.responseText;
+            
+            // GitHub 단계 확인
+            if (responseHTML.includes('GitHub Branch 생성') && responseHTML.includes('성공')) {
+                setStepSuccess('github');
+            } else if (responseHTML.includes('GitHub') && responseHTML.includes('실패')) {
+                setStepError('github');
+            } else if (responseHTML.includes('GitHub Branch 생성')) {
+                // 단계별 결과 확인
+                if (responseHTML.includes('bg-green-100') && responseHTML.includes('GitHub')) {
+                    setStepSuccess('github');
+                } else {
+                    setStepError('github');
+                }
+            }
+            
+            // Slack 단계 확인
+            if (responseHTML.includes('Slack 알림 전송') && responseHTML.includes('성공')) {
+                setStepSuccess('slack');
+            } else if (responseHTML.includes('Slack') && responseHTML.includes('실패')) {
+                setStepError('slack');
+            } else if (responseHTML.includes('Slack 알림 전송')) {
+                // 단계별 결과 확인
+                if (responseHTML.match(/Slack.*bg-green-100/s) || (responseHTML.includes('알림 전송 완료'))) {
+                    setStepSuccess('slack');
+                } else {
+                    setStepError('slack');
+                }
+            }
+            
+            // 히스토리 새로고침
             setTimeout(() => {
                 htmx.trigger('#history-list', 'refresh');
             }, 1000);
         }
     });
+    
+    function resetStepIndicators() {
+        ['notion', 'github', 'slack'].forEach(step => {
+            const el = document.getElementById('step-' + step);
+            const status = document.getElementById('step-' + step + '-status');
+            if (el) {
+                el.classList.remove('step-running', 'step-success', 'step-error');
+            }
+            if (status) {
+                status.textContent = '대기 중';
+                status.className = 'text-gray-500 text-xs mt-1';
+            }
+        });
+        
+        // Notion(입력) 단계는 시작하면 성공으로 표시
+        setStepSuccess('notion');
+    }
+    
+    function setStepRunning(step) {
+        const el = document.getElementById('step-' + step);
+        const status = document.getElementById('step-' + step + '-status');
+        if (el) {
+            el.classList.add('step-running');
+            el.style.boxShadow = '0 0 15px rgba(79, 70, 229, 0.5)';
+        }
+        if (status) {
+            status.textContent = '진행 중...';
+            status.className = 'text-indigo-600 text-xs mt-1 font-medium';
+        }
+    }
+    
+    function setStepSuccess(step) {
+        const el = document.getElementById('step-' + step);
+        const status = document.getElementById('step-' + step + '-status');
+        if (el) {
+            el.classList.remove('step-running');
+            el.classList.add('step-success');
+            el.style.boxShadow = 'none';
+        }
+        if (status) {
+            status.textContent = '✅ 완료';
+            status.className = 'text-green-600 text-xs mt-1 font-medium';
+        }
+    }
+    
+    function setStepError(step) {
+        const el = document.getElementById('step-' + step);
+        const status = document.getElementById('step-' + step + '-status');
+        if (el) {
+            el.classList.remove('step-running');
+            el.classList.add('step-error');
+            el.style.boxShadow = 'none';
+        }
+        if (status) {
+            status.textContent = '❌ 실패';
+            status.className = 'text-red-600 text-xs mt-1 font-medium';
+        }
+    }
 </script>
 {% endblock %}

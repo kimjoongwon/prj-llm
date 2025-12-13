@@ -43,6 +43,9 @@ notion-client==2.2.1
 PyGithub==2.5.0
 slack-sdk==3.33.4
 
+# 스케줄러 (Notion Polling)
+apscheduler==3.10.4
+
 # 개발 도구 (로컬 개발용, 프로덕션 이미지에서는 제외)
 # pytest==8.3.4
 httpx==0.28.1

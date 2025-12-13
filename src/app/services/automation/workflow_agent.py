@@ -96,6 +96,157 @@ class WorkflowAgent:
             max_iterations=5,
         )
 
+    def execute_workflow_steps(
+        self,
+        task_name: str,
+        repository: str,
+        assignee: str,
+        from_branch: str = "main"
+    ) -> Dict[str, Any]:
+        """
+        워크플로우 단계별 실행 (각 단계 결과 수집)
+
+        Args:
+            task_name: Task 이름
+            repository: GitHub repository
+            assignee: Slack 담당자
+            from_branch: Base branch
+
+        Returns:
+            {
+                'success': bool,
+                'message': str,
+                'steps': [
+                    {'step': 'github', 'status': 'success/error', 'message': str, 'detail': str},
+                    {'step': 'slack', 'status': 'success/error', 'message': str, 'detail': str}
+                ],
+                'branch_name': str,
+                'branch_url': str
+            }
+        """
+        # Branch 이름 생성
+        branch_name = self._generate_branch_name(task_name)
+        
+        steps = []
+        overall_success = True
+        github_success = False
+        slack_success = False
+        branch_url = f"https://github.com/{repository}/tree/{branch_name}"
+
+        # Step 1: GitHub Branch 생성
+        github_step = {
+            'step': 'github',
+            'name': 'GitHub Branch 생성',
+            'status': 'running',
+            'message': '',
+            'detail': ''
+        }
+        
+        try:
+            from .github_tool import GitHubBranchTool
+            github_tool = GitHubBranchTool(access_token=self.tools[0].access_token)
+            github_result = github_tool._run(
+                repository=repository,
+                branch_name=branch_name,
+                from_branch=from_branch
+            )
+            
+            if github_result.get('success'):
+                github_step['status'] = 'success'
+                github_step['message'] = f"Branch '{branch_name}' 생성 완료"
+                github_step['detail'] = github_result.get('branch_url', '')
+                github_success = True
+            else:
+                github_step['status'] = 'error'
+                github_step['message'] = github_result.get('message', 'Branch 생성 실패')
+                github_step['detail'] = github_result.get('error', '')
+                overall_success = False
+                
+        except Exception as e:
+            github_step['status'] = 'error'
+            github_step['message'] = f"GitHub 오류: {str(e)}"
+            github_step['detail'] = str(e)
+            overall_success = False
+            
+        steps.append(github_step)
+
+        # Step 2: Slack 알림 전송
+        slack_step = {
+            'step': 'slack',
+            'name': 'Slack 알림 전송',
+            'status': 'running',
+            'message': '',
+            'detail': ''
+        }
+        
+        try:
+            from .slack_tool import SlackMessageTool
+            # tools[2]는 SlackMessageTool
+            slack_tool = None
+            for tool in self.tools:
+                if hasattr(tool, 'bot_token'):
+                    slack_tool = tool
+                    break
+            
+            if slack_tool:
+                slack_message = f"""🚀 새로운 Task가 할당되었습니다!
+
+📋 Task: {task_name}
+🌿 Branch: {branch_name}
+🔗 Repository: {repository}
+🔗 URL: {branch_url}
+
+시작해주세요!"""
+                
+                slack_result = slack_tool._run(
+                    channel=assignee,
+                    message=slack_message
+                )
+                
+                if slack_result.get('success'):
+                    slack_step['status'] = 'success'
+                    slack_step['message'] = f"{assignee}에게 알림 전송 완료"
+                    slack_step['detail'] = f"Channel: {slack_result.get('channel', '')}"
+                    slack_success = True
+                else:
+                    slack_step['status'] = 'error'
+                    slack_step['message'] = slack_result.get('message', '메시지 전송 실패')
+                    slack_step['detail'] = slack_result.get('error', '')
+                    overall_success = False
+            else:
+                slack_step['status'] = 'error'
+                slack_step['message'] = 'Slack Tool을 찾을 수 없습니다'
+                slack_step['detail'] = 'Tool initialization failed'
+                overall_success = False
+                
+        except Exception as e:
+            slack_step['status'] = 'error'
+            slack_step['message'] = f"Slack 오류: {str(e)}"
+            slack_step['detail'] = str(e)
+            overall_success = False
+            
+        steps.append(slack_step)
+
+        # 전체 결과 요약
+        if overall_success:
+            message = "모든 단계가 성공적으로 완료되었습니다."
+        elif github_success and not slack_success:
+            message = "GitHub Branch는 생성되었지만 Slack 알림에 실패했습니다."
+        elif not github_success:
+            message = "GitHub Branch 생성에 실패했습니다."
+        else:
+            message = "일부 단계에서 오류가 발생했습니다."
+
+        return {
+            'success': overall_success,
+            'message': message,
+            'steps': steps,
+            'branch_name': branch_name,
+            'branch_url': branch_url,
+            'github_success': github_success,
+            'slack_success': slack_success
+        }
+
     def execute_workflow(
         self,
         task_name: str,
