@@ -9,6 +9,7 @@ from fastapi.responses import RedirectResponse, JSONResponse
 from ..services.oauth import github_oauth, notion_oauth, slack_oauth
 from ..core.encryption import encrypt_token, decrypt_token
 from typing import Optional
+from urllib.parse import quote, unquote
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -116,9 +117,11 @@ async def notion_callback(code: str, response: Response):
             samesite="lax"
         )
 
+        # workspace_name을 URL 인코딩하여 한글 처리
+        encoded_workspace_name = quote(workspace_name, safe='') if workspace_name else ''
         response.set_cookie(
             key="notion_workspace",
-            value=workspace_name,
+            value=encoded_workspace_name,
             httponly=False,
             max_age=86400 * 30
         )
@@ -190,9 +193,11 @@ async def slack_callback(code: str, response: Response):
                 samesite="lax"
             )
 
+        # team_name을 URL 인코딩하여 한글 처리
+        encoded_team_name = quote(team_name, safe='') if team_name else ''
         response.set_cookie(
             key="slack_team",
-            value=team_name,
+            value=encoded_team_name,
             httponly=False,
             max_age=86400 * 30
         )

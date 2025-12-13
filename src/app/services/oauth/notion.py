@@ -5,6 +5,7 @@ Notion OAuth 2.0 flow 구현
 """
 
 import httpx
+import base64
 from typing import Dict, Any
 from ...core.oauth_config import oauth_settings
 
@@ -67,6 +68,10 @@ class NotionOAuthService:
         Raises:
             httpx.HTTPError: 토큰 교환 실패시
         """
+        # Basic Auth 헤더 직접 생성 (인코딩 문제 방지)
+        credentials = f"{self.client_id}:{self.client_secret}"
+        encoded_credentials = base64.b64encode(credentials.encode('utf-8')).decode('ascii')
+        
         async with httpx.AsyncClient() as client:
             response = await client.post(
                 self.token_url,
@@ -75,9 +80,10 @@ class NotionOAuthService:
                     "code": code,
                     "redirect_uri": self.redirect_uri,
                 },
-                auth=(self.client_id, self.client_secret),
                 headers={
+                    "Authorization": f"Basic {encoded_credentials}",
                     "Notion-Version": self.api_version,
+                    "Content-Type": "application/json",
                 }
             )
             response.raise_for_status()
