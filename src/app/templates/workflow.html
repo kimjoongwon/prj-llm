@@ -41,7 +41,7 @@
                            name="database_id"
                            id="database_id"
                            required
-                           value="1e96c157e2cf807b830be2665c551ffd"
+                           value="1e96c157e2cf81da8e8ee6bb60ba29f1"
                            placeholder="abc123def456..."
                            class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-3 py-2 border">
                     <p class="mt-1 text-xs text-gray-500">Notion URL에서 32자 ID 복사</p>
@@ -221,7 +221,7 @@
         <div class="flex items-center justify-between mb-4">
             <h3 class="text-lg font-medium text-gray-900">실행 기록</h3>
             <button
-                hx-get="/api/watcher/status"
+                hx-get="/api/workflow/history"
                 hx-target="#history-list"
                 hx-swap="innerHTML"
                 class="text-sm text-indigo-600 hover:text-indigo-500">
@@ -229,12 +229,13 @@
             </button>
         </div>
 
-        <div id="history-list" hx-get="/api/watcher/status" hx-trigger="load" hx-swap="innerHTML">
+        <div id="history-list">
             <div class="text-center py-8">
                 <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path>
                 </svg>
-                <p class="mt-2 text-sm text-gray-500">로딩 중...</p>
+                <p class="mt-2 text-sm text-gray-500">수동 실행 기록이 여기에 표시됩니다.</p>
+                <p class="text-xs text-gray-400 mt-1">위의 "워크플로우 실행" 폼을 사용하세요.</p>
             </div>
         </div>
     </div>

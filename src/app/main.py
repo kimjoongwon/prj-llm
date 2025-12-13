@@ -117,10 +117,10 @@ async def get_watcher_status():
         <div class="text-sm text-gray-500">
             <div class="flex items-center justify-between mb-3">
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">
-                    ⏸️ 비활성화
+                    ⏸️ 대기 중
                 </span>
             </div>
-            <p class="mt-2">Notion Watcher가 설정되지 않았습니다. 위에서 설정하세요.</p>
+            <p class="mt-2 text-gray-600">👆 위에서 <strong>[▶️ 감시 시작]</strong> 버튼을 클릭하면 자동 감시가 시작됩니다.</p>
         </div>
         """)
     
@@ -203,7 +203,7 @@ async def start_watcher(
     # 쿠키에서 토큰 가져오기
     notion_token = request.cookies.get("notion_token", "")
     github_token = request.cookies.get("github_token", "")
-    slack_token = request.cookies.get("slack_token", "")
+    slack_token = request.cookies.get("slack_bot_token", "")
     openai_key = os.getenv("OPENAI_API_KEY", "")
     
     # 토큰 복호화
@@ -269,6 +269,40 @@ async def start_watcher(
         )
         watcher.is_running = True
         
+        # Database 메타정보 조회
+        db_info = watcher.get_database_info()
+        
+        if not db_info.get("success"):
+            # Database 연결 실패
+            stop_notion_watcher()
+            return HTMLResponse(content=f"""
+            <div class="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4 fade-in">
+                <div class="flex items-start">
+                    <span class="text-xl mr-2">❌</span>
+                    <div>
+                        <p class="font-medium">Database 연결 실패</p>
+                        <p class="text-sm mt-1">{db_info.get('error', 'Unknown error')}</p>
+                        <p class="text-xs mt-2 text-red-600">Database ID가 올바른지 확인하세요.</p>
+                    </div>
+                </div>
+            </div>
+            """)
+        
+        # 필드 목록 HTML 생성
+        fields_html = ""
+        for field in db_info.get("fields", [])[:10]:  # 최대 10개만
+            type_badge = {
+                "title": "🏷️",
+                "status": "🟢",
+                "people": "👤",
+                "rich_text": "📝",
+                "url": "🔗",
+                "date": "📅",
+                "select": "📌",
+                "multi_select": "🏷️",
+            }.get(field["type"], "📎")
+            fields_html += f'<span class="inline-block bg-gray-100 rounded px-2 py-1 text-xs mr-1 mb-1">{type_badge} {field["name"]}</span>'
+        
         # 스케줄러 시작
         if not scheduler.running:
             scheduler.start()
@@ -282,15 +316,27 @@ async def start_watcher(
             replace_existing=True
         )
         
-        logger.info(f"✅ Notion Watcher 시작됨! Database: {database_id[:8]}..., 간격: {poll_interval}초")
+        logger.info(f"✅ Notion Watcher 시작됨! Database: {db_info.get('title', database_id[:8])}, 간격: {poll_interval}초")
         
         return HTMLResponse(content=f"""
         <div class="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 fade-in">
-            <div class="flex items-center">
+            <div class="flex items-start">
                 <span class="text-xl mr-2">✅</span>
-                <div>
+                <div class="flex-1">
                     <p class="font-medium">Notion Watcher가 시작되었습니다!</p>
-                    <p class="text-sm mt-1">폴링 간격: {poll_interval}초 | Database: {database_id[:12]}...</p>
+                    
+                    <div class="mt-3 p-3 bg-white rounded border border-green-100">
+                        <p class="text-sm font-medium text-gray-800">📊 Database 정보</p>
+                        <p class="text-sm mt-1"><strong>이름:</strong> {db_info.get('title', 'Untitled')}</p>
+                        <p class="text-sm"><strong>ID:</strong> {database_id[:16]}...</p>
+                        <p class="text-sm"><strong>필드 수:</strong> {db_info.get('field_count', 0)}개</p>
+                        <div class="mt-2">
+                            <p class="text-xs text-gray-600 mb-1">필드 목록:</p>
+                            {fields_html}
+                        </div>
+                    </div>
+                    
+                    <p class="text-sm mt-3">⏰ 폴링 간격: <strong>{poll_interval}초</strong></p>
                 </div>
             </div>
         </div>
@@ -379,10 +425,10 @@ async def trigger_watcher_check():
             """)
     
     return HTMLResponse(content="""
-    <div class="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4 fade-in">
+    <div class="bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg p-4 fade-in">
         <div class="flex items-center">
-            <span class="text-xl mr-2">❌</span>
-            <p>Notion Watcher가 설정되지 않았습니다. 먼저 Watcher를 시작하세요.</p>
+            <span class="text-xl mr-2">ℹ️</span>
+            <p>먼저 <strong>[▶️ 감시 시작]</strong> 버튼을 클릭하여 Watcher를 시작하세요.</p>
         </div>
     </div>
     """)

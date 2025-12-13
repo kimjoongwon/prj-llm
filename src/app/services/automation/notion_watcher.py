@@ -78,6 +78,46 @@ class NotionTaskWatcher:
         
         logger.info(f"NotionTaskWatcher 초기화 완료 - Database: {database_id}")
     
+    def get_database_info(self) -> Dict[str, Any]:
+        """
+        Database 메타정보 조회
+        
+        Returns:
+            Database 이름, 필드 목록 등
+        """
+        try:
+            db = self.notion.databases.retrieve(database_id=self.database_id)
+            
+            # 제목 추출
+            title = ""
+            if db.get("title") and len(db["title"]) > 0:
+                title = db["title"][0].get("plain_text", "")
+            
+            # 필드 목록 추출
+            properties = db.get("properties", {})
+            fields = []
+            for name, prop in properties.items():
+                fields.append({
+                    "name": name,
+                    "type": prop.get("type", "unknown")
+                })
+            
+            return {
+                "success": True,
+                "id": self.database_id,
+                "title": title,
+                "fields": fields,
+                "field_count": len(fields),
+                "url": db.get("url", "")
+            }
+            
+        except Exception as e:
+            logger.error(f"Database 정보 조회 실패: {str(e)}")
+            return {
+                "success": False,
+                "error": str(e)
+            }
+    
     def get_new_tasks(self) -> List[Dict[str, Any]]:
         """
         "신규" 상태의 Task 목록 조회
