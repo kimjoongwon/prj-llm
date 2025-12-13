@@ -195,6 +195,9 @@ async def get_watcher_status():
 async def start_watcher(
     request: Request,
     database_id: str = Form(...),
+    detect_mode: str = Form("new_row"),
+    status_field: str = Form("Status"),
+    new_status_value: str = Form("시작 전"),
     default_repository: str = Form(""),
     poll_interval: int = Form(60)
 ):
@@ -266,7 +269,10 @@ async def start_watcher(
             openai_api_key=openai_key,
             database_id=database_id,
             default_repository=default_repository,
-            poll_interval=poll_interval
+            poll_interval=poll_interval,
+            status_field=status_field,
+            new_status_value=new_status_value,
+            detect_mode=detect_mode
         )
         watcher.is_running = True
 
@@ -320,6 +326,9 @@ async def start_watcher(
         logger.info(
             f"✅ Notion Watcher 시작됨! Database: {db_info.get('title', database_id[:8])}, 간격: {poll_interval}초")
 
+        # 감지 모드 표시
+        detect_mode_text = "🆕 새 row 추가 감지" if detect_mode == "new_row" else f"🏷️ [{status_field}] = \"{new_status_value}\""
+        
         return HTMLResponse(content=f"""
         <div class="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 fade-in">
             <div class="flex items-start">
@@ -332,6 +341,7 @@ async def start_watcher(
                         <p class="text-sm mt-1"><strong>이름:</strong> {db_info.get('title', 'Untitled')}</p>
                         <p class="text-sm"><strong>ID:</strong> {database_id[:16]}...</p>
                         <p class="text-sm"><strong>필드 수:</strong> {db_info.get('field_count', 0)}개</p>
+                        <p class="text-sm"><strong>감지 모드:</strong> {detect_mode_text}</p>
                         <div class="mt-2">
                             <p class="text-xs text-gray-600 mb-1">필드 목록:</p>
                             {fields_html}
@@ -339,6 +349,7 @@ async def start_watcher(
                     </div>
                     
                     <p class="text-sm mt-3">⏰ 폴링 간격: <strong>{poll_interval}초</strong></p>
+                    <p class="text-xs text-gray-500 mt-1">⚠️ 최초 실행 시 기존 row는 무시되고, 이후 추가되는 row만 감지합니다.</p>
                 </div>
             </div>
         </div>

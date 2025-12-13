@@ -36,7 +36,8 @@ class NotionTaskWatcher:
         default_repository: str = "",
         status_field: str = "Status",
         new_status_value: str = "신규",
-        in_progress_status_value: str = "진행중"
+        in_progress_status_value: str = "진행중",
+        detect_mode: str = "new_row"  # "new_row" 또는 "status_filter"
     ):
         """
         Notion Task Watcher 초기화
@@ -51,6 +52,7 @@ class NotionTaskWatcher:
             status_field: 상태 필드 이름
             new_status_value: "신규" 상태 값
             in_progress_status_value: "진행중" 상태 값
+            detect_mode: 감지 모드 ("new_row": 새 row 감지, "status_filter": 상태값 필터링)
         """
         self.notion_token = notion_token
         self.github_token = github_token
@@ -61,12 +63,16 @@ class NotionTaskWatcher:
         self.status_field = status_field
         self.new_status_value = new_status_value
         self.in_progress_status_value = in_progress_status_value
+        self.detect_mode = detect_mode
         
         # Notion 클라이언트
         self.notion = NotionClient(auth=notion_token)
         
         # 처리된 Task ID 캐시 (중복 실행 방지)
         self.processed_tasks: Set[str] = set()
+        
+        # 최초 실행 시 기존 row 모두 기록 (최초 실행 시 모든 row 처리 방지)
+        self.initial_load_done = False
         
         # 감시 상태
         self.is_running = False
@@ -76,7 +82,7 @@ class NotionTaskWatcher:
         self.poll_interval = 60  # 기본값
         self.execution_log: List[Dict[str, Any]] = []  # 실행 로그
         
-        logger.info(f"NotionTaskWatcher 초기화 완료 - Database: {database_id}")
+        logger.info(f"NotionTaskWatcher 초기화 완료 - Database: {database_id}, 감지모드: {detect_mode}")
     
     def get_database_info(self) -> Dict[str, Any]:
         """
@@ -96,11 +102,17 @@ class NotionTaskWatcher:
             # 필드 목록 추출
             properties = db.get("properties", {})
             fields = []
+            status_field_type = None
             for name, prop in properties.items():
+                field_type = prop.get("type", "unknown")
                 fields.append({
                     "name": name,
-                    "type": prop.get("type", "unknown")
+                    "type": field_type
                 })
+                # 상태 필드 타입 확인
+                if name == self.status_field:
+                    status_field_type = field_type
+                    self.status_field_type = field_type  # 필드 타입 저장
             
             return {
                 "success": True,
@@ -108,7 +120,8 @@ class NotionTaskWatcher:
                 "title": title,
                 "fields": fields,
                 "field_count": len(fields),
-                "url": db.get("url", "")
+                "url": db.get("url", ""),
+                "status_field_type": status_field_type
             }
             
         except Exception as e:
@@ -120,32 +133,80 @@ class NotionTaskWatcher:
     
     def get_new_tasks(self) -> List[Dict[str, Any]]:
         """
-        "신규" 상태의 Task 목록 조회
+        새로운 Task 목록 조회
         
         Returns:
             새로운 Task 목록
         """
         try:
-            # 상태가 "신규"인 Task 필터링
-            response = self.notion.databases.query(
-                database_id=self.database_id,
-                filter={
-                    "property": self.status_field,
-                    "status": {
-                        "equals": self.new_status_value
-                    }
-                }
-            )
-            
-            tasks = []
-            for page in response.get("results", []):
-                task = self._extract_task_info(page)
+            if self.detect_mode == "new_row":
+                # === 새 row 감지 모드 ===
+                # 생성 시간 기준 내림차순으로 조회
+                response = self.notion.databases.query(
+                    database_id=self.database_id,
+                    sorts=[{
+                        "timestamp": "created_time",
+                        "direction": "descending"
+                    }]
+                )
                 
-                # 이미 처리된 Task는 제외
-                if task["id"] not in self.processed_tasks:
-                    tasks.append(task)
-            
-            return tasks
+                all_pages = response.get("results", [])
+                logger.info(f"전체 row 수: {len(all_pages)}")
+                
+                # 최초 실행 시: 기존 row들을 processed로 등록 (처리하지 않음)
+                if not self.initial_load_done:
+                    for page in all_pages:
+                        self.processed_tasks.add(page["id"])
+                    self.initial_load_done = True
+                    logger.info(f"최초 로드: {len(all_pages)}개 row를 기존 데이터로 등록")
+                    return []  # 최초에는 빈 배열 반환
+                
+                # 새로운 row 찾기
+                tasks = []
+                for page in all_pages:
+                    if page["id"] not in self.processed_tasks:
+                        task = self._extract_task_info(page)
+                        tasks.append(task)
+                        logger.info(f"새 row 발견: {task['title']} (ID: {page['id'][:8]}...)")
+                
+                logger.info(f"새로 추가된 row: {len(tasks)}개")
+                return tasks
+                
+            else:
+                # === 상태값 필터링 모드 ===
+                field_type = getattr(self, 'status_field_type', 'status')
+                
+                if field_type == 'select':
+                    filter_obj = {
+                        "property": self.status_field,
+                        "select": {"equals": self.new_status_value}
+                    }
+                elif field_type == 'status':
+                    filter_obj = {
+                        "property": self.status_field,
+                        "status": {"equals": self.new_status_value}
+                    }
+                else:
+                    filter_obj = {
+                        "property": self.status_field,
+                        "rich_text": {"equals": self.new_status_value}
+                    }
+                
+                logger.info(f"필터 조건: {filter_obj}")
+                
+                response = self.notion.databases.query(
+                    database_id=self.database_id,
+                    filter=filter_obj
+                )
+                
+                tasks = []
+                for page in response.get("results", []):
+                    task = self._extract_task_info(page)
+                    if task["id"] not in self.processed_tasks:
+                        tasks.append(task)
+                
+                logger.info(f"조회된 Task 수: {len(response.get('results', []))}, 신규: {len(tasks)}")
+                return tasks
             
         except Exception as e:
             logger.error(f"Notion 조회 실패: {str(e)}")
@@ -361,7 +422,10 @@ def create_notion_watcher(
     openai_api_key: str,
     database_id: str,
     default_repository: str = "",
-    poll_interval: int = 60
+    poll_interval: int = 60,
+    status_field: str = "Status",
+    new_status_value: str = "시작 전",
+    detect_mode: str = "new_row"
 ) -> NotionTaskWatcher:
     """
     Notion Watcher 생성 및 반환
@@ -374,7 +438,10 @@ def create_notion_watcher(
         slack_bot_token=slack_bot_token,
         openai_api_key=openai_api_key,
         database_id=database_id,
-        default_repository=default_repository
+        default_repository=default_repository,
+        status_field=status_field,
+        new_status_value=new_status_value,
+        detect_mode=detect_mode
     )
     _watcher_instance.poll_interval = poll_interval
     
