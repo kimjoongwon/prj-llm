@@ -1,3 +1,7 @@
+from typing import Optional
+from fastapi.responses import HTMLResponse
+from fastapi import Request, Form
+from .api import langchain, auth, ui, workflow
 import os
 import logging
 from contextlib import asynccontextmanager
@@ -35,9 +39,9 @@ async def lifespan(app: FastAPI):
     """애플리케이션 시작/종료 시 스케줄러 관리"""
     # 시작 시 - 스케줄러 초기화 (아직 job은 추가하지 않음)
     logger.info("ℹ️ 애플리케이션 시작 - Notion Watcher는 UI에서 설정하세요")
-    
+
     yield  # 애플리케이션 실행
-    
+
     # 종료 시
     if scheduler.running:
         scheduler.shutdown(wait=False)
@@ -86,7 +90,6 @@ async def health_check():
 
 
 # 라우터 등록
-from .api import langchain, auth, ui, workflow
 
 # OAuth 인증 라우터
 app.include_router(auth.router)
@@ -103,15 +106,12 @@ app.include_router(langchain.router)
 
 # ===== Notion Watcher API =====
 
-from fastapi import Request, Form
-from fastapi.responses import HTMLResponse
-from typing import Optional
 
 @app.get("/api/watcher/status", response_class=HTMLResponse)
 async def get_watcher_status():
     """Notion Watcher 상태 조회 (HTML 응답)"""
     watcher = get_notion_watcher()
-    
+
     if not watcher:
         return HTMLResponse(content="""
         <div class="text-sm text-gray-500">
@@ -123,22 +123,23 @@ async def get_watcher_status():
             <p class="mt-2 text-gray-600">👆 위에서 <strong>[▶️ 감시 시작]</strong> 버튼을 클릭하면 자동 감시가 시작됩니다.</p>
         </div>
         """)
-    
+
     status = watcher.get_status()
     is_running = status.get('is_running', False)
-    
+
     if is_running:
         badge = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 animate-pulse">▶️ 감시 중</span>'
     else:
         badge = '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">⏸️ 일시정지</span>'
-    
+
     logs_html = ""
     execution_log = status.get('execution_log', [])
     if execution_log:
         logs_html = '<div class="mt-4"><h5 class="text-sm font-medium text-gray-700 mb-2">최근 자동 실행 기록</h5><div class="space-y-2">'
         for log in reversed(execution_log):
             success_icon = "✅" if log.get('success') else "❌"
-            success_class = "bg-green-50 border-green-200" if log.get('success') else "bg-red-50 border-red-200"
+            success_class = "bg-green-50 border-green-200" if log.get(
+                'success') else "bg-red-50 border-red-200"
             logs_html += f"""
             <div class="border rounded p-3 {success_class}">
                 <div class="flex items-center justify-between">
@@ -151,10 +152,10 @@ async def get_watcher_status():
         logs_html += '</div></div>'
     else:
         logs_html = '<p class="text-sm text-gray-500 mt-3">아직 자동 실행 기록이 없습니다.</p>'
-    
+
     db_id = status.get('database_id', '')
     db_display = f"{db_id[:12]}..." if len(db_id) > 12 else db_id
-    
+
     return HTMLResponse(content=f"""
     <div class="text-sm">
         <div class="flex items-center justify-between mb-3">
@@ -205,7 +206,7 @@ async def start_watcher(
     github_token = request.cookies.get("github_token", "")
     slack_token = request.cookies.get("slack_bot_token", "")
     openai_key = os.getenv("OPENAI_API_KEY", "")
-    
+
     # 토큰 복호화
     if notion_token:
         try:
@@ -222,7 +223,7 @@ async def start_watcher(
             slack_token = decrypt_token(slack_token)
         except:
             pass
-    
+
     # 필수 토큰 확인
     missing_tokens = []
     if not notion_token:
@@ -233,7 +234,7 @@ async def start_watcher(
         missing_tokens.append("Slack")
     if not openai_key:
         missing_tokens.append("OpenAI API Key")
-    
+
     if missing_tokens:
         return HTMLResponse(content=f"""
         <div class="bg-red-50 border border-red-200 text-red-800 rounded-lg p-4 fade-in">
@@ -246,7 +247,7 @@ async def start_watcher(
             </div>
         </div>
         """)
-    
+
     # 기존 Watcher 중지
     if get_notion_watcher():
         stop_notion_watcher()
@@ -255,7 +256,7 @@ async def start_watcher(
                 scheduler.remove_job("notion_watcher")
             except:
                 pass
-    
+
     # 새 Watcher 생성
     try:
         watcher = create_notion_watcher(
@@ -268,10 +269,10 @@ async def start_watcher(
             poll_interval=poll_interval
         )
         watcher.is_running = True
-        
+
         # Database 메타정보 조회
         db_info = watcher.get_database_info()
-        
+
         if not db_info.get("success"):
             # Database 연결 실패
             stop_notion_watcher()
@@ -287,7 +288,7 @@ async def start_watcher(
                 </div>
             </div>
             """)
-        
+
         # 필드 목록 HTML 생성
         fields_html = ""
         for field in db_info.get("fields", [])[:10]:  # 최대 10개만
@@ -302,11 +303,11 @@ async def start_watcher(
                 "multi_select": "🏷️",
             }.get(field["type"], "📎")
             fields_html += f'<span class="inline-block bg-gray-100 rounded px-2 py-1 text-xs mr-1 mb-1">{type_badge} {field["name"]}</span>'
-        
+
         # 스케줄러 시작
         if not scheduler.running:
             scheduler.start()
-        
+
         # Job 추가
         scheduler.add_job(
             scheduled_notion_check,
@@ -315,9 +316,10 @@ async def start_watcher(
             name="Notion Task Watcher",
             replace_existing=True
         )
-        
-        logger.info(f"✅ Notion Watcher 시작됨! Database: {db_info.get('title', database_id[:8])}, 간격: {poll_interval}초")
-        
+
+        logger.info(
+            f"✅ Notion Watcher 시작됨! Database: {db_info.get('title', database_id[:8])}, 간격: {poll_interval}초")
+
         return HTMLResponse(content=f"""
         <div class="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 fade-in">
             <div class="flex items-start">
@@ -341,7 +343,7 @@ async def start_watcher(
             </div>
         </div>
         """)
-        
+
     except Exception as e:
         logger.error(f"Watcher 시작 실패: {str(e)}")
         return HTMLResponse(content=f"""
@@ -365,7 +367,7 @@ async def stop_watcher():
                 scheduler.remove_job("notion_watcher")
             except:
                 pass
-        
+
         logger.info("🛑 Notion Watcher 중지됨")
         return HTMLResponse(content="""
         <div class="bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg p-4 fade-in">
@@ -375,7 +377,7 @@ async def stop_watcher():
             </div>
         </div>
         """)
-    
+
     return HTMLResponse(content="""
     <div class="bg-gray-50 border border-gray-200 text-gray-800 rounded-lg p-4 fade-in">
         <div class="flex items-center">
@@ -392,10 +394,10 @@ async def trigger_watcher_check():
     watcher = get_notion_watcher()
     if watcher:
         result = watcher.check_and_process()
-        
+
         new_tasks = result.get('new_tasks_count', 0)
         processed = result.get('processed', [])
-        
+
         if new_tasks == 0:
             return HTMLResponse(content="""
             <div class="bg-blue-50 border border-blue-200 text-blue-800 rounded-lg p-4 fade-in">
@@ -411,7 +413,7 @@ async def trigger_watcher_check():
             for p in processed:
                 icon = "✅" if p.get('success') else "❌"
                 results_html += f"<li>{icon} {p.get('task_title', 'Unknown')}</li>"
-            
+
             return HTMLResponse(content=f"""
             <div class="bg-green-50 border border-green-200 text-green-800 rounded-lg p-4 fade-in">
                 <div class="flex items-start">
@@ -423,7 +425,7 @@ async def trigger_watcher_check():
                 </div>
             </div>
             """)
-    
+
     return HTMLResponse(content="""
     <div class="bg-yellow-50 border border-yellow-200 text-yellow-800 rounded-lg p-4 fade-in">
         <div class="flex items-center">
