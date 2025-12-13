@@ -5,8 +5,21 @@ OAuth 토큰을 안전하게 저장하기 위한 Fernet 암호화 구현
 """
 
 import os
+from pathlib import Path
+from dotenv import load_dotenv
 from cryptography.fernet import Fernet
 from typing import Optional
+
+# 프로젝트 루트 디렉토리 찾기
+ROOT_DIR = Path(__file__).parent.parent.parent.parent
+ENV_FILE = ROOT_DIR / ".env"
+
+# .env 파일 명시적 로드
+if ENV_FILE.exists():
+    load_dotenv(ENV_FILE)
+    print(f"✓ Encryption .env 파일 로드됨: {ENV_FILE}")
+else:
+    print(f"⚠ Encryption .env 파일을 찾을 수 없음: {ENV_FILE}")
 
 
 class TokenEncryption:

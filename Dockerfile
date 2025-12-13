@@ -1,10 +1,11 @@
-# Python 3.13 기반 단일 스테이지 빌드 (Intel/AMD64 플랫폼)
-FROM --platform=linux/amd64 python:3.13-slim
+# Python 3.12 기반 단일 스테이지 빌드 (Intel/AMD64 플랫폼)
+# 3.12는 대부분 패키지의 pre-built wheel 제공으로 빌드 속도 빠름
+FROM --platform=linux/amd64 python:3.12-slim
 
 # 작업 디렉토리 설정
 WORKDIR /app
 
-# 시스템 패키지 업데이트 (필요시 gcc 추가 가능)
+# 시스템 패키지 업데이트
 RUN apt-get update && \
     apt-get install -y --no-install-recommends curl && \
     rm -rf /var/lib/apt/lists/*
