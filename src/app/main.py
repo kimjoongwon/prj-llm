@@ -199,6 +199,7 @@ async def start_watcher(
     status_field: str = Form("Status"),
     new_status_value: str = Form("시작 전"),
     default_repository: str = Form(""),
+    default_assignee: str = Form(""),
     poll_interval: int = Form(60)
 ):
     """
@@ -269,6 +270,7 @@ async def start_watcher(
             openai_api_key=openai_key,
             database_id=database_id,
             default_repository=default_repository,
+            default_assignee=default_assignee,
             poll_interval=poll_interval,
             status_field=status_field,
             new_status_value=new_status_value,

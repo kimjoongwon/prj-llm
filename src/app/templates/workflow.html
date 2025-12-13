@@ -117,6 +117,17 @@
                            class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-3 py-2 border">
                     <p class="mt-1 text-xs text-gray-500">GitHub Branch가 생성될 Repository (필수)</p>
                 </div>
+                <div>
+                    <label for="default_assignee" class="block text-sm font-medium text-gray-700">
+                        기본 담당자 (Slack)
+                    </label>
+                    <input type="text"
+                           name="default_assignee"
+                           id="default_assignee"
+                           placeholder="예: U12345678 또는 user@email.com"
+                           class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm px-3 py-2 border">
+                    <p class="mt-1 text-xs text-gray-500">Slack User ID, 이메일, 또는 @username</p>
+                </div>
             </div>
             <div class="flex items-center gap-3">
                 <button type="submit"

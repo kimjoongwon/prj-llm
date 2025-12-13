@@ -62,17 +62,37 @@ class SlackMessageTool(BaseTool):
             }
         """
         try:
+            # 담당자가 없는 경우 조기 반환
+            if not channel or channel.strip() == "" or channel == "@":
+                return {
+                    "success": False,
+                    "message": "담당자가 지정되지 않았습니다",
+                    "error": "no_assignee",
+                    "error_detail": "Notion Task에 '담당자' 또는 'Slack' 필드를 추가하고 값을 입력하세요."
+                }
+            
             # Slack 클라이언트 초기화
             client = WebClient(token=self.bot_token)
             
             target_channel = channel
+            is_user_lookup = False
 
-            # 사용자 ID 변환 (@username → user_id)
+            # 사용자 ID 변환 (형식에 따라 처리)
             if channel.startswith('@'):
+                # @username 형식
                 target_channel = self._get_user_id(client, channel[1:])
+                is_user_lookup = True
+            elif '@' in channel and '.' in channel:
+                # 이메일 형식 (user@example.com)
+                target_channel = self._get_user_id_by_email(client, channel)
+                is_user_lookup = True
+            elif not channel.startswith('U') and not channel.startswith('C') and not channel.startswith('D'):
+                # Slack ID 형식이 아닌 경우 이름으로 간주
+                target_channel = self._get_user_id(client, channel)
+                is_user_lookup = True
             
-            # 사용자 ID인 경우 (U로 시작하거나 @로 시작했던 경우) DM 채널 열기
-            if target_channel.startswith('U') or channel.startswith('@'):
+            # 사용자 ID인 경우 (U로 시작하거나 사용자 검색을 한 경우) DM 채널 열기
+            if target_channel.startswith('U') or is_user_lookup:
                 # DM 채널 열기 (필수!)
                 try:
                     dm_response = client.conversations_open(users=[target_channel])
@@ -141,7 +161,52 @@ class SlackMessageTool(BaseTool):
 
         Args:
             client: Slack WebClient
-            username: 사용자 이름
+            username: 사용자 이름 (이름 또는 실제 이름)
+
+        Returns:
+            사용자 ID
+
+        Raises:
+            Exception: 사용자를 찾지 못한 경우
+        """
+        if not username:
+            raise Exception("사용자 이름이 비어있습니다")
+            
+        try:
+            # 사용자 목록 조회
+            response = client.users_list()
+
+            username_lower = username.lower()
+            
+            for user in response["members"]:
+                # 삭제되거나 bot인 사용자 제외
+                if user.get("deleted") or user.get("is_bot"):
+                    continue
+                    
+                # 이름, 실제 이름, 표시 이름으로 검색 (대소문자 무시)
+                name = user.get("name", "").lower()
+                real_name = user.get("real_name", "").lower()
+                display_name = user.get("profile", {}).get("display_name", "").lower()
+                
+                if username_lower in [name, real_name, display_name]:
+                    return user["id"]
+                
+                # 부분 일치도 허용 (실제 이름에 포함되어 있는 경우)
+                if username_lower and (username_lower in real_name or username_lower in display_name):
+                    return user["id"]
+
+            raise Exception(f"사용자 '{username}'를 찾을 수 없습니다. Slack 사용자 이름, 표시 이름, 또는 User ID를 확인하세요.")
+
+        except SlackApiError as e:
+            raise Exception(f"사용자 조회 실패: {e.response['error']}")
+    
+    def _get_user_id_by_email(self, client: WebClient, email: str) -> str:
+        """
+        이메일로 사용자 ID 조회
+
+        Args:
+            client: Slack WebClient
+            email: 사용자 이메일
 
         Returns:
             사용자 ID
@@ -150,17 +215,15 @@ class SlackMessageTool(BaseTool):
             Exception: 사용자를 찾지 못한 경우
         """
         try:
-            # 사용자 목록 조회
-            response = client.users_list()
-
-            for user in response["members"]:
-                if user.get("name") == username or user.get("real_name") == username:
-                    return user["id"]
-
-            raise Exception(f"사용자 '{username}'를 찾을 수 없습니다")
-
+            # 이메일로 사용자 조회 (users.lookupByEmail API)
+            response = client.users_lookupByEmail(email=email)
+            return response["user"]["id"]
+            
         except SlackApiError as e:
-            raise Exception(f"사용자 조회 실패: {e.response['error']}")
+            error_code = e.response.get('error', '')
+            if error_code == 'users_not_found':
+                raise Exception(f"이메일 '{email}'로 등록된 Slack 사용자를 찾을 수 없습니다.")
+            raise Exception(f"이메일로 사용자 조회 실패: {error_code}")
 
     async def _arun(self, *args, **kwargs):
         """비동기 실행 (현재는 동기 버전 사용)"""

@@ -34,6 +34,7 @@ class NotionTaskWatcher:
         openai_api_key: str,
         database_id: str,
         default_repository: str = "",
+        default_assignee: str = "",
         status_field: str = "Status",
         new_status_value: str = "신규",
         in_progress_status_value: str = "진행중",
@@ -49,6 +50,7 @@ class NotionTaskWatcher:
             openai_api_key: OpenAI API key
             database_id: 감시할 Notion Database ID
             default_repository: 기본 GitHub repository
+            default_assignee: 기본 Slack 담당자 (User ID, 이메일, 또는 @username)
             status_field: 상태 필드 이름
             new_status_value: "신규" 상태 값
             in_progress_status_value: "진행중" 상태 값
@@ -60,6 +62,7 @@ class NotionTaskWatcher:
         self.openai_api_key = openai_api_key
         self.database_id = database_id
         self.default_repository = default_repository
+        self.default_assignee = default_assignee
         self.status_field = status_field
         self.new_status_value = new_status_value
         self.in_progress_status_value = in_progress_status_value
@@ -366,8 +369,30 @@ class NotionTaskWatcher:
                 openai_api_key=self.openai_api_key
             )
             
-            # 담당자 Slack ID 결정
-            assignee = task.get("slack_id") or f"@{task.get('assignee', '')}"
+            # 담당자 Slack ID 결정 (우선순위: slack_id > 이메일 > @이름 > 기본 담당자)
+            slack_id = task.get("slack_id", "").strip()
+            assignee_name = task.get("assignee", "").strip()
+            assignee_email = task.get("assignee_email", "").strip()
+            
+            # Slack ID 결정 로직
+            if slack_id:
+                # 명시적 Slack ID가 있으면 사용
+                assignee = slack_id
+            elif assignee_email:
+                # 이메일이 있으면 이메일로 검색 (이메일 형식 그대로 전달)
+                assignee = assignee_email
+            elif assignee_name:
+                # 이름만 있으면 @이름 형식
+                assignee = f"@{assignee_name}"
+            elif self.default_assignee:
+                # 기본 담당자가 설정되어 있으면 사용
+                assignee = self.default_assignee
+                logger.info(f"  - 기본 담당자 사용: {assignee}")
+            else:
+                # 담당자 정보 없음
+                assignee = ""
+            
+            logger.info(f"  - Slack 담당자: {assignee}")
             
             # 워크플로우 실행
             result = agent.execute_workflow_steps(
@@ -485,6 +510,7 @@ def create_notion_watcher(
     openai_api_key: str,
     database_id: str,
     default_repository: str = "",
+    default_assignee: str = "",
     poll_interval: int = 60,
     status_field: str = "Status",
     new_status_value: str = "시작 전",
@@ -502,6 +528,7 @@ def create_notion_watcher(
         openai_api_key=openai_api_key,
         database_id=database_id,
         default_repository=default_repository,
+        default_assignee=default_assignee,
         status_field=status_field,
         new_status_value=new_status_value,
         detect_mode=detect_mode
